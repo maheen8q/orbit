@@ -10,12 +10,6 @@ from pathlib import Path
 HOME = Path.home() / "orbit"
 MARK = "===STATE==="
 
-DEFAULT_GOALS = """- GSoC 2027
-- Get strong at backend systems
-- Contribute meaningfully to my hackathon team (first hackathon: 4 January 2027)
-- Learn LangGraph and agentic workflows
-"""
-
 RULES = f"""You are Orbit, my personal assistant. Answer from the text below only; do not run tools or edit files.
 Be brief, plain and warm. Name ONE thing to do right now, small enough to start in 5 minutes,
 then at most two things for later. Use the time of day and allow for rest and university work.
@@ -99,10 +93,21 @@ def setup_files():
         except OSError:
             shutil.copytree(old, HOME)
     HOME.mkdir(exist_ok=True)
-    for name, text in (("goals.md", DEFAULT_GOALS),
-                       ("projects.txt", "# One project folder per line. Orbit reads recent commits.\n")):
+    for name, text in (("projects.txt", "# One project folder per line. Orbit reads recent commits.\n"),):
         if not (HOME / name).exists():
             (HOME / name).write_text(text, encoding="utf-8")
+
+
+def ask_goals():
+    print("\nWhat are your long-term goals? One per line, then an empty line.")
+    goals = []
+    try:
+        while line := input("- ").strip():
+            goals.append("- " + line)
+    except (EOFError, KeyboardInterrupt):
+        pass
+    if goals:
+        (HOME / "goals.md").write_text("\n".join(goals) + "\n", encoding="utf-8")
 
 
 def install():
@@ -135,14 +140,19 @@ def main():
         return install()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
+    if not read("goals.md").strip():
+        ask_goals()
     chat, message = [], "I just opened my laptop. What should I do right now?"
     while message:
+        if message.lower() == "goals":
+            ask_goals()
+            message = "I changed my goals. What should I do right now?"
         print("\nOrbit is thinking...")
         reply = ask(message, chat)
         print("\n" + reply)
         chat += ["Me: " + message, "Orbit: " + reply]
         try:
-            message = input("\nYou (done / stuck / anything, Enter to close): ").strip()
+            message = input("\nYou (done / stuck / goals / anything, Enter to close): ").strip()
         except (EOFError, KeyboardInterrupt):
             break
     backup()
