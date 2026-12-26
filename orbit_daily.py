@@ -16,6 +16,7 @@ REQUEST = ("Work out today's goals from my long-term goals and your notes. "
            "what to do, the first step, about how long it takes, and how I know it is done. "
            "No other text before the notes.")
 
+
 def todays_goals():
     today = str(date.today())
     saved = orbit.read("daily.md").splitlines()
@@ -64,6 +65,13 @@ def show():
                                  activebackground="#11111b", activeforeground="#cdd6f4", **style)
             box.config(command=lambda b=box, t=task: (b.config(state="disabled"), mark_done(t)))
             box.pack(fill="x", padx=14, pady=4)
+
+    def open_orbit():
+        subprocess.Popen([sys.executable, str(orbit.HOME / "orbit_app.py")], cwd=orbit.HOME)
+        root.destroy()
+
+    tk.Button(root, text="Open Orbit", command=open_orbit, bg="#cba6f7", fg="#11111b",
+              relief="flat", font=("Segoe UI", 10), padx=14).pack(side="bottom", pady=12)
 
     check()
     root.mainloop()
