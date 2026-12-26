@@ -48,7 +48,10 @@ def show():
     root.configure(bg="#11111b")
     root.attributes("-topmost", True)
     style = {"bg": "#11111b", "fg": "#cdd6f4", "font": ("Segoe UI", 11), "wraplength": 420, "justify": "left"}
-    tk.Label(root, text="Today's goals", **{**style, "fg": "#cba6f7", "font": ("Segoe UI", 15, "bold")}).pack(pady=10)
+    tk.Frame(root, bg="#cba6f7", height=3).pack(fill="x")
+    tk.Label(root, text="O R B I T", **{**style, "fg": "#89dceb", "font": ("Segoe UI", 9, "bold")}).pack(anchor="w", padx=20, pady=(14, 0))
+    tk.Label(root, text="Today's goals", **{**style, "fg": "#e6e9ff", "font": ("Segoe UI", 18, "bold")}).pack(anchor="w", padx=20)
+    tk.Label(root, text=date.today().strftime("%A, %d %B"), **{**style, "fg": "#9399b2", "font": ("Segoe UI", 10)}).pack(anchor="w", padx=20, pady=(0, 8))
     waiting = tk.Label(root, text="Working them out...", **style)
     waiting.pack()
 
@@ -62,9 +65,10 @@ def show():
         waiting.destroy()
         for task in result or ["Something went wrong. Open the Orbit app and try there."]:
             box = tk.Checkbutton(root, text=task, anchor="w", selectcolor="#313244",
-                                 activebackground="#11111b", activeforeground="#cdd6f4", **style)
+                                 activebackground="#26263a", activeforeground="#cdd6f4", padx=10, pady=8,
+                                 cursor="hand2", **{**style, "bg": "#1e1e2e"})
             box.config(command=lambda b=box, t=task: (b.config(state="disabled"), mark_done(t)))
-            box.pack(fill="x", padx=14, pady=4)
+            box.pack(fill="x", padx=20, pady=4)
 
     def open_orbit():
         subprocess.Popen([sys.executable, str(orbit.HOME / "orbit_app.py")], cwd=orbit.HOME)
