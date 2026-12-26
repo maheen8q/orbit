@@ -3,7 +3,7 @@
   python orbit_daily.py --install 09:00   (show it every day at this time, 24-hour clock)
   python orbit_daily.py                   (show it now)
 """
-import os, re, shutil, subprocess, sys, threading
+import json, os, re, shutil, subprocess, sys, threading
 from datetime import date
 from pathlib import Path
 
@@ -32,10 +32,25 @@ def todays_goals():
     return tasks
 
 
-def mark_done(task):
+STATUSES = ["todo", "doing", "done"]
+LOOK = {"todo": ("#6c7086", "\u25cb  TO DO"), "doing": ("#f9e2af", "\u25d0  DOING"), "done": ("#a6e3a1", "\u25cf  DONE")}
+
+
+def load_progress():
+    try:
+        data = json.loads(orbit.read("progress.json"))
+    except ValueError:
+        return {}
+    return data["tasks"] if data.get("date") == str(date.today()) else {}
+
+
+def set_status(task, status):
+    progress = {**load_progress(), task: status}
+    data = {"date": str(date.today()), "tasks": progress}
+    (orbit.HOME / "progress.json").write_text(json.dumps(data), encoding="utf-8")
+    # Tell Orbit too, so the chat knows what you are working on.
     with open(orbit.HOME / "state.md", "a", encoding="utf-8") as notes:
-        notes.write(f"\n- Done on {date.today()}: {task}\n")
-    orbit.backup()
+        notes.write(f"\n- {date.today()}: marked '{task}' as {status}\n")
 
 
 def show():
@@ -47,13 +62,61 @@ def show():
     root.minsize(width, 200)
     root.configure(bg="#11111b")
     root.attributes("-topmost", True)
-    style = {"bg": "#11111b", "fg": "#cdd6f4", "font": ("Segoe UI", 11), "wraplength": 420, "justify": "left"}
+
+    def label(parent, text, color="#cdd6f4", size=11, weight="normal", bg="#11111b"):
+        return tk.Label(parent, text=text, fg=color, bg=bg, font=("Segoe UI", size, weight),
+                        wraplength=400, justify="left", anchor="w")
+
     tk.Frame(root, bg="#cba6f7", height=3).pack(fill="x")
-    tk.Label(root, text="O R B I T", **{**style, "fg": "#89dceb", "font": ("Segoe UI", 9, "bold")}).pack(anchor="w", padx=20, pady=(14, 0))
-    tk.Label(root, text="Today's goals", **{**style, "fg": "#e6e9ff", "font": ("Segoe UI", 18, "bold")}).pack(anchor="w", padx=20)
-    tk.Label(root, text=date.today().strftime("%A, %d %B"), **{**style, "fg": "#9399b2", "font": ("Segoe UI", 10)}).pack(anchor="w", padx=20, pady=(0, 8))
-    waiting = tk.Label(root, text="Working them out...", **style)
-    waiting.pack()
+    label(root, "O R B I T", "#89dceb", 9, "bold").pack(fill="x", padx=20, pady=(14, 0))
+    label(root, "Today's goals", "#e6e9ff", 18, "bold").pack(fill="x", padx=20)
+    label(root, date.today().strftime("%A, %d %B"), "#9399b2", 10).pack(fill="x", padx=20)
+    bar = tk.Canvas(root, width=440, height=8, bg="#313244", highlightthickness=0)
+    bar.pack(padx=20, pady=(10, 4))
+    summary = label(root, "Working them out...", "#9399b2", 10)
+    summary.pack(fill="x", padx=20, pady=(0, 6))
+
+    def update_summary(tasks):
+        progress = load_progress()
+        states = [progress.get(t, "todo") for t in tasks]
+        bar.delete("all")
+        x = 0
+        for status in ("done", "doing"):
+            size = 440 * states.count(status) / len(tasks)
+            bar.create_rectangle(x, 0, x + size, 8, fill=LOOK[status][0], width=0)
+            x += size
+        summary.config(text=f"{states.count('done')} done  \u00b7  {states.count('doing')} doing  \u00b7  "
+                            f"{states.count('todo')} to do      (click a task to change it)")
+
+    def card(task, tasks):
+        frame = tk.Frame(root, bg="#1e1e2e", cursor="hand2")
+        frame.pack(fill="x", padx=20, pady=5)
+        stripe = tk.Frame(frame, width=5)
+        stripe.pack(side="left", fill="y")
+        body = tk.Frame(frame, bg="#1e1e2e")
+        body.pack(side="left", fill="x", expand=True, padx=12, pady=8)
+        badge = label(body, "", size=9, weight="bold", bg="#1e1e2e")
+        badge.pack(fill="x")
+        text = label(body, task, bg="#1e1e2e")
+        text.pack(fill="x")
+
+        def paint():
+            status = load_progress().get(task, "todo")
+            color, name = LOOK[status]
+            stripe.config(bg=color)
+            badge.config(text=name, fg=color)
+            text.config(fg="#6c7086" if status == "done" else "#cdd6f4",
+                        font=("Segoe UI", 11, "overstrike" if status == "done" else "normal"))
+            update_summary(tasks)
+
+        def advance(event):
+            status = load_progress().get(task, "todo")
+            set_status(task, STATUSES[(STATUSES.index(status) + 1) % 3])
+            paint()
+
+        for widget in (frame, stripe, body, badge, text):
+            widget.bind("<Button-1>", advance)
+        paint()
 
     result = []
     worker = threading.Thread(target=lambda: result.extend(todays_goals()), daemon=True)
@@ -62,20 +125,21 @@ def show():
     def check():
         if worker.is_alive():
             return root.after(300, check)
-        waiting.destroy()
-        for task in result or ["Something went wrong. Open the Orbit app and try there."]:
-            box = tk.Checkbutton(root, text=task, anchor="w", selectcolor="#313244",
-                                 activebackground="#26263a", activeforeground="#cdd6f4", padx=10, pady=8,
-                                 cursor="hand2", **{**style, "bg": "#1e1e2e"})
-            box.config(command=lambda b=box, t=task: (b.config(state="disabled"), mark_done(t)))
-            box.pack(fill="x", padx=20, pady=4)
+        tasks = result or ["Something went wrong. Open the Orbit app and try there."]
+        for task in tasks:
+            card(task, tasks)
 
     def open_orbit():
         subprocess.Popen([sys.executable, str(orbit.HOME / "orbit_app.py")], cwd=orbit.HOME)
         root.destroy()
 
+    def close():
+        orbit.backup()
+        root.destroy()
+
     tk.Button(root, text="Open Orbit", command=open_orbit, bg="#cba6f7", fg="#11111b",
               relief="flat", font=("Segoe UI", 10), padx=14).pack(side="bottom", pady=12)
+    root.protocol("WM_DELETE_WINDOW", close)
 
     check()
     root.mainloop()
