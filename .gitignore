@@ -1,10 +1,15 @@
 
-__pycache__/
-*.backup.md
-
-__pycache__/
-*.backup.md
-
-
-state.md
+api_key.txt
+last_error.txt
+.venv/
 goals.md
+state.md
+daily.md
+
+__pycache__/
+*.pyc
+*.backup.md
+
+__pycache__/
+*.pyc
+*.backup.md

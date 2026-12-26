@@ -1,4 +1,4 @@
-"""Orbit: opens when you unlock your laptop, tells you what to do now, and keeps its own notes.
+﻿"""Orbit: opens when you unlock your laptop, tells you what to do now, and keeps its own notes.
 
   python orbit.py --install   (once, to start it automatically)
   python orbit.py             (run it now)
@@ -46,6 +46,40 @@ def commits():
     return "\n".join(found) or "none seen"
 
 
+def run_agent(prompt):
+    """Try the LangGraph agent. Return None if it can't answer, so agy takes over."""
+    folder = HOME
+    python, script = folder / ".venv" / "Scripts" / "python.exe", folder / "agent.py"
+    if not (python.exists() and script.exists()):
+        return None
+    try:
+        result = subprocess.run([str(python), str(script)], input=prompt, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=90, cwd=folder)
+    except (OSError, subprocess.TimeoutExpired) as problem:
+        result, message = None, str(problem)
+    else:
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout
+        message = result.stderr
+    (folder / "last_error.txt").write_text(message, encoding="utf-8")
+    return None
+
+
+def run_agy(prompt):
+    """Return (output, error message)."""
+    agy = shutil.which("agy")
+    if not agy:
+        return "", "I can't find 'agy'. Install Antigravity CLI and sign in first."
+    try:
+        result = subprocess.run([agy, "-p", prompt], capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=180, cwd=HOME, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return "", "That took too long. Check your internet and try again."
+    if result.returncode != 0 or not result.stdout.strip():
+        return "", "No answer from agy. Run 'agy update', then 'agy' to check you're signed in.\n" + result.stderr[-500:]
+    return result.stdout, None
+
+
 def ask(message, chat):
     prompt = "\n\n".join([
         RULES,
@@ -56,17 +90,14 @@ def ask(message, chat):
         "THIS CHAT SO FAR:\n" + "\n".join(chat[-8:]),
         "MY MESSAGE: " + message[:2000],
     ])
-    agy = shutil.which("agy")
-    if not agy:
-        return "I can't find 'agy'. Install Antigravity CLI and sign in first."
-    try:
-        result = subprocess.run([agy, "-p", prompt], capture_output=True, text=True, encoding="utf-8",
-                                errors="replace", timeout=180, cwd=HOME, stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired:
-        return "That took too long. Check your internet and try again."
-    answer, found, notes = result.stdout.partition(MARK)
-    if result.returncode != 0 or not answer.strip():
-        return "No answer from agy. Run 'agy update', then 'agy' to check you're signed in.\n" + result.stderr[-500:]
+    output = run_agent(prompt)
+    if output is None:
+        output, error = run_agy(prompt)
+        if error:
+            return error
+    answer, found, notes = output.partition(MARK)
+    if not answer.strip():
+        return "No answer came back. Try again."
     if found and notes.strip():
         if (HOME / "state.md").exists():
             shutil.copy(HOME / "state.md", HOME / "state.backup.md")
@@ -78,7 +109,7 @@ def backup():
     """Commit Orbit's own notes and push, if the folder is a git repo."""
     if not (HOME / ".git").exists():
         return
-    files = [f for f in ("goals.md", "state.md", "projects.txt") if (HOME / f).exists()]
+    files = [f for f in ("projects.txt",) if (HOME / f).exists()]
     if files:
         git(HOME, "add", "--", *files)
         git(HOME, "commit", "-m", "Orbit: update notes", "--", *files)
@@ -160,3 +191,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
